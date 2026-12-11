@@ -269,6 +269,7 @@ const CURRENCIES = [
   ['JPY','Японская иена','jp','as',150],
   ['CNY','Китайский юань','cn','as',7.1],
   ['HKD','Гонконгский доллар','hk','as',7.8],
+  ['MOP','Патака Макао','mo','as',8.03],
   ['TWD','Тайваньский доллар','tw','as',31],
   ['KRW','Южнокорейская вона','kr','as',1400],
   ['SGD','Сингапурский доллар','sg','as',1.3],
@@ -663,14 +664,16 @@ function periodDays(days) {
   for (let k = 0; k * step <= days; k++) { const d = new Date(end); d.setUTCDate(d.getUTCDate() - k * step); out.push(isoDay(d)); }
   return out.reverse();
 }
-async function loadPeriod(days, onProgress) {
-  const need = periodDays(days).filter(d => !HIST[d]);
+// a day counts as missing if it was never loaded or was saved before one of these currencies existed in the app
+const lacks = (d, codes) => !HIST[d] || codes.some(c => !HIST[d][c]);
+async function loadPeriod(days, codes, onProgress) {
+  const need = periodDays(days).filter(d => lacks(d, codes));
   let i = 0;
   const worker = async () => {
     while (i < need.length) {
       const d = need[i++];
       const snap = await fetchSnapshot(d);
-      if (snap) HIST[d] = snap;
+      if (snap) HIST[d] = Object.assign(HIST[d] || {}, snap);
       onProgress && onProgress();
     }
   };
@@ -713,12 +716,12 @@ async function drawChart() {
   const live = rate(ref) / rate(code);
   $('chNow').textContent = `1 ${code} = ${fmt(live, ref)} ${ref}`;
   render1();
-  const missing = periodDays(CH.days).filter(d => !HIST[d]).length;
+  const missing = periodDays(CH.days).filter(d => lacks(d, [code, ref])).length;
   if (missing) {
     if (!navigator.onLine) { if (CH.pts.length < 2) showMsg('Нет интернета, а за этот период график ещё не загружался.'); return; }
     const want = CH.days, total = missing; let done = 0;
     if (CH.pts.length < 2) showMsg('Загружаю историю курса…');
-    await loadPeriod(CH.days, () => { done++; if (CH.days === want && CH.pts.length < 2) showMsg(`Загружаю историю курса… ${Math.round(done / total * 100)}%`); });
+    await loadPeriod(CH.days, [code, ref], () => { done++; if (CH.days === want && CH.pts.length < 2) showMsg(`Загружаю историю курса… ${Math.round(done / total * 100)}%`); });
     if (CH.days !== want || CH.code !== code || CH.ref !== ref) return;
     render1();
   }
